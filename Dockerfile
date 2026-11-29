@@ -1,0 +1,16 @@
+FROM python:3.13-slim
+
+WORKDIR /app
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+
+# Dependencies first, so code changes don't reinstall them.
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
+
+COPY backend/ backend/
+COPY agent/ agent/
+COPY ui/ ui/
+
+# Run as a normal user.
+RUN useradd --create-home app
+USER app

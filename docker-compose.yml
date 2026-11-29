@@ -1,0 +1,31 @@
+# Local demo only. Ollama runs on your machine, not in a container.
+# The default tokens are public demo values; never use them with real data.
+services:
+  backend:
+    build: .
+    image: dispute-agent
+    # A fresh demo database is seeded each time the container is created.
+    command: sh -c "python backend/seed_data.py && uvicorn backend.main:app --host 0.0.0.0 --port 8000"
+    environment:
+      DISPUTE_DB: /tmp/dispute_demo.db
+      CUSTOMER_API_TOKENS: ${CUSTOMER_API_TOKENS:-{"9876543210":"demo-token-1","9123456780":"demo-token-2","9000011111":"demo-token-3"}}
+      REVIEWER_API_TOKEN: ${REVIEWER_API_TOKEN:-demo-reviewer}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/docs')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  ui:
+    image: dispute-agent
+    command: uvicorn ui.app:app --host 0.0.0.0 --port 8001
+    environment:
+      BACKEND_URL: http://backend:8000
+      OLLAMA_BASE_URL: http://host.docker.internal:11434
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # needed on Linux
+    ports:
+      - "127.0.0.1:8001:8001"                 # only this machine can open it
+    depends_on:
+      backend:
+        condition: service_healthy

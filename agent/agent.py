@@ -1,5 +1,6 @@
 
 import json
+import os
 import re
 import requests
 
@@ -14,8 +15,9 @@ from tools import (
 from guardrails import validate_refund
 from understand import understand
 
-OLLAMA_URL = "http://127.0.0.1:11434/api/chat"
-GENERATE_URL = "http://127.0.0.1:11434/api/generate"
+OLLAMA_BASE_URL = os.environ.get("OLLAMA_BASE_URL", "http://127.0.0.1:11434")
+OLLAMA_URL = f"{OLLAMA_BASE_URL}/api/chat"
+GENERATE_URL = f"{OLLAMA_BASE_URL}/api/generate"
 MODEL = "qwen2.5:3b"
 MAX_ITERATIONS = 8
 TIMEOUT = 120

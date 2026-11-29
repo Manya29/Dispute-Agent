@@ -1,7 +1,9 @@
 
+import os
+
 import requests
 
-BACKEND_URL = "http://127.0.0.1:8000"
+BACKEND_URL = os.environ.get("BACKEND_URL", "http://127.0.0.1:8000")
 TIMEOUT = 10
 _CUSTOMER_TOKEN = ""
 

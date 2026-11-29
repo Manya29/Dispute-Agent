@@ -52,6 +52,18 @@ The script uses a fresh throwaway database each time. Approving a case only reco
 decision; no money moves. The screen shows the internal reason to make the demo easy to follow;
 a real customer screen would not.
 
+## Run with Docker
+
+Ollama stays on your machine (with `qwen2.5:3b` pulled); the backend and screen run in containers.
+
+```powershell
+docker compose up -d --build
+```
+
+Open <http://127.0.0.1:8001> and use the demo values above. Stop with `docker compose down`.
+Demo data and review decisions are reset when the containers are recreated. Only the screen is
+published, and only to your own machine. The default tokens are public demo values.
+
 ## Start the backend
 
 Open a PowerShell terminal at the project root, configure demo tokens, and start the API:
