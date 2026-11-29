@@ -15,7 +15,7 @@ The agent does **not** issue refunds or move money. A reversal endpoint exists f
 ## Requirements
 
 - Python 3.10 or newer.
-- Ollama running locally with the `qwen2.5:3b` model available for non-refund questions. The explicit refund-check flow uses Python guardrails and does not need an LLM response.
+- Ollama running locally with the `qwen2.5:3b` model available for non-refund questions. The model reads each message (English or Hinglish) to find the intent and transaction ID; the refund decision itself is made by Python guardrails. If the model is unreachable, keyword matching is used instead.
 
 ## Setup on Windows PowerShell
 
@@ -26,7 +26,7 @@ py -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-If `.venv` already exists, skip the first command. The checked-in SQLite database contains demo records. To initialize or add missing demo records, run:
+If `.venv` already exists, skip the first command. The database is not committed. To create it with demo records (or add missing ones), run:
 
 ```powershell
 Push-Location backend

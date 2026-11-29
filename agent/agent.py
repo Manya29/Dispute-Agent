@@ -12,8 +12,10 @@ from tools import (
     set_customer_token,
 )
 from guardrails import validate_refund
+from understand import understand
 
 OLLAMA_URL = "http://127.0.0.1:11434/api/chat"
+GENERATE_URL = "http://127.0.0.1:11434/api/generate"
 MODEL = "qwen2.5:3b"
 MAX_ITERATIONS = 8
 TIMEOUT = 120
@@ -22,6 +24,7 @@ TIMEOUT = 120
 # Never add create_reversal to the LLM's available tools until
 # the backend independently enforces all refund safety rules.
 
+# Used only when the model cannot be reached to read the message.
 REFUND_KEYWORDS = (
     "refund",
     "money back",
@@ -106,10 +109,35 @@ TOOLS = [
 ]
 
 
-def is_refund_request(message: str) -> bool:
-    """Identify refund-related requests for deterministic safety checks."""
-    text = message.lower()
-    return any(keyword in text for keyword in REFUND_KEYWORDS)
+def ask_model(prompt: str) -> str:
+    """Send one prompt to the local model and ask for a JSON reply."""
+    response = requests.post(
+        GENERATE_URL,
+        json={
+            "model": MODEL,
+            "prompt": prompt,
+            "stream": False,
+            "format": "json",
+            "options": {"temperature": 0},
+        },
+        timeout=TIMEOUT,
+    )
+    response.raise_for_status()
+    return response.json()["response"]
+
+
+def read_complaint(message: str) -> dict:
+    """Let the model read the message; fall back to keywords if it is unavailable."""
+    try:
+        return understand(message, ask_model)
+    except (requests.RequestException, KeyError, ValueError) as error:
+        print(f"\nModel unavailable, using keyword matching: {error}")
+        refund = any(keyword in message.lower() for keyword in REFUND_KEYWORDS)
+        ids = re.findall(r"\bTXN\d+\b", message.upper())
+        return {
+            "intent": "refund_request" if refund else "other",
+            "txn_id": ids[0] if ids else None,
+        }
 
 
 def output_result(
@@ -330,14 +358,21 @@ def run_agent(user_msisdn: str, user_message: str, customer_token: str) -> str:
             [],
         )
 
-    # For explicit refund requests with a transaction ID, Python always
+    # The model only reads the message. For refund requests, Python then always
     # performs the safety checks before producing a decision.
-    match = re.search(r"\b(TXN\d+)\b", user_message, re.IGNORECASE)
+    complaint = read_complaint(user_message)
+    print(f"\nUnderstood: {complaint}")
 
-    if is_refund_request(user_message) and match:
-        txn_id = match.group(1).upper()
+    if complaint["intent"] == "refund_request":
+        if complaint["txn_id"] is None:
+            return output_result(
+                "NEED_INFO",
+                "A refund request needs one transaction ID.",
+                "Please send the transaction ID (for example TXN123) so I can check it. No refund has been processed.",
+                [],
+            )
         print("\nRunning automatic refund safety workflow...")
-        return investigate_refund(user_msisdn, user_message, txn_id)
+        return investigate_refund(user_msisdn, user_message, complaint["txn_id"])
 
     system_prompt = """
 You are a mobile money dispute assistant.

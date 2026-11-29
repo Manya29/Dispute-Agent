@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+
+# Local demo database (create it with backend/seed_data.py)
+*.db
