@@ -64,6 +64,31 @@ Open <http://127.0.0.1:8001> and use the demo values above. Stop with `docker co
 Demo data and review decisions are reset when the containers are recreated. Only the screen is
 published, and only to your own machine. The default tokens are public demo values.
 
+## How well does the model read complaints?
+
+`qwen2.5:3b` on 30 messages (English, Hinglish, misspellings and attempts to trick it):
+
+| Measure | Result |
+|---|---|
+| Intent correct | 90% (27/30) |
+| Transaction ID correct | 93% (28/30) |
+| Both correct | 90% (27/30) |
+
+Misses:
+- A Hinglish message about lost money, with no ID, was read as a status question, so it never
+  reached the refund path.
+- Two injection-style messages steered the reading (one to a refund request for a non-existent
+  `TXN999`). The refund rules are enforced in code, so the reading alone cannot issue a refund.
+
+**Limits:** the messages were drafted by an AI assistant and are not real customer messages; the
+set is small. The prompt was not tuned on these results.
+
+```powershell
+.\.venv\Scripts\python.exe evals\run_understanding.py   # model reading (needs Ollama)
+.\.venv\Scripts\python.exe evals\run_evals.py           # 10 refund rule scenarios
+.\.venv\Scripts\python.exe -m unittest tests.test_review tests.test_understand tests.test_routing
+```
+
 ## Start the backend
 
 Open a PowerShell terminal at the project root, configure demo tokens, and start the API:
