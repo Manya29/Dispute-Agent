@@ -5,3 +5,6 @@ __pycache__/
 
 # Local demo database (create it with backend/seed_data.py)
 *.db
+
+# Local editor/preview settings
+.claude/

@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dispute assistant demo</title>
+<style>
+  :root { color-scheme: light dark; --line: #8884; --muted: #8a8a8a; --accent: #3b6ef5; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, sans-serif; }
+  header { padding: 14px 20px; border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: 19px; }
+  header p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+  main { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 20px; padding: 20px; }
+  section { border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0; }
+  h2 { margin: 0 0 12px; font-size: 16px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+  input, textarea { display: block; width: 100%; margin-top: 3px; padding: 8px 10px; font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 7px; }
+  button { padding: 8px 14px; font: inherit; border: 0; border-radius: 7px; background: var(--accent); color: #fff; cursor: pointer; }
+  button.secondary { background: transparent; color: inherit; border: 1px solid var(--line); }
+  button:disabled { opacity: .5; cursor: wait; }
+  .card { border: 1px solid var(--line); border-radius: 8px; padding: 12px; margin-top: 12px; overflow-wrap: anywhere; }
+  .badge { display: inline-block; padding: 1px 8px; border-radius: 20px; font-size: 12px; font-weight: 600; border: 1px solid currentColor; }
+  .ESCALATED, .OPEN, .WAIT { color: #c98a00; }
+  .REJECTED { color: #d9463c; }
+  .APPROVED { color: #1f9d55; }
+  .NEED_INFO, .INFO { color: var(--accent); }
+  .muted { color: var(--muted); font-size: 13px; }
+  .row { display: flex; gap: 8px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Mobile money dispute assistant</h1>
+  <p>Demo with made-up data. The AI reads the complaint, code applies the refund rules, a person decides escalated cases. No money moves.</p>
+</header>
+<main>
+  <section>
+    <h2>Customer</h2>
+    <form id="complaint">
+      <label>Mobile number<input id="msisdn" required maxlength="20" autocomplete="off"></label>
+      <label>Customer access token<input id="token" type="password" required autocomplete="off"></label>
+      <label>What went wrong?<textarea id="message" rows="3" required maxlength="1000" placeholder="bhai TXN001 ka paisa kat gaya par pahuncha nahi"></textarea></label>
+      <button id="send">Send</button>
+    </form>
+    <div id="answers" aria-live="polite"></div>
+  </section>
+  <section>
+    <h2>Reviewer queue</h2>
+    <form id="queue">
+      <label>Reviewer token<input id="reviewer" type="password" required autocomplete="off"></label>
+      <button id="load">Show cases</button>
+    </form>
+    <div id="cases" aria-live="polite"></div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+// textContent only: complaint text must never be treated as HTML.
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+async function call(url, options = {}) {
+  const response = await fetch(url, options);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : `Request failed (${response.status})`);
+  return data;
+}
+
+$("complaint").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const message = $("message").value.trim();
+  const card = el("div", "card");
+  card.append(el("div", "muted", message), el("div", null, "Checking…"));
+  $("answers").prepend(card);
+  $("send").disabled = true;
+  try {
+    const r = await call("/api/complaint", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ msisdn: $("msisdn").value.trim(), token: $("token").value, message }) });
+    card.lastChild.remove();
+    card.append(el("span", `badge ${r.decision}`, r.decision), el("p", null, r.customer_message));
+    if (r.reason) card.append(el("div", "muted", "Internal reason: " + r.reason));
+    $("message").value = "";
+    if (r.decision === "ESCALATED" && $("reviewer").value) loadCases();
+  } catch (error) {
+    card.lastChild.textContent = "Error: " + error.message;
+  } finally {
+    $("send").disabled = false;
+  }
+});
+
+function caseCard(c) {
+  const card = el("div", "card");
+  card.append(el("span", `badge ${c.status}`, c.status),
+    el("strong", null, `  #${c.id} · ${c.txn_id ?? "no transaction"} · ₹${c.amount ?? "?"}`),
+    el("div", "muted", `Customer ${c.msisdn} · transaction ${c.txn_status ?? "?"}`),
+    el("p", null, c.reason));
+  if (c.status !== "OPEN") {
+    card.append(el("div", "muted", "Reviewer note: " + (c.decision_note ?? "none")));
+    return card;
+  }
+  const note = el("input"); note.placeholder = "Why? (required)"; note.maxLength = 500; note.setAttribute("aria-label", `Note for case ${c.id}`);
+  const row = el("div", "row");
+  for (const [label, decision, cls] of [["Approve", "APPROVED", null], ["Reject", "REJECTED", "secondary"]]) {
+    const button = el("button", cls, label);
+    button.type = "button";
+    button.addEventListener("click", async () => {
+      if (note.value.trim().length < 3) { note.focus(); note.placeholder = "Write a short reason first"; return; }
+      row.querySelectorAll("button").forEach(b => b.disabled = true);
+      try {
+        await call(`/api/reviews/${c.id}`, { method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: "Bearer " + $("reviewer").value },
+          body: JSON.stringify({ decision, note: note.value.trim() }) });
+      } catch (error) { alert(error.message); }
+      loadCases();
+    });
+    row.append(button);
+  }
+  card.append(note, row);
+  return card;
+}
+
+async function loadCases() {
+  try {
+    const cases = await call("/api/reviews", { headers: { Authorization: "Bearer " + $("reviewer").value } });
+    $("cases").replaceChildren(...(cases.length ? cases.map(caseCard) : [el("p", "muted", "No cases yet.")]));
+  } catch (error) {
+    $("cases").replaceChildren(el("p", "muted", "Error: " + error.message));
+  }
+}
+$("queue").addEventListener("submit", (event) => { event.preventDefault(); loadCases(); });
+</script>
+</body>
+</html>

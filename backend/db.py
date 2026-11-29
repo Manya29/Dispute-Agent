@@ -1,10 +1,12 @@
+import os
 import sqlite3
 from pathlib import Path
 
 
 # Path of our SQLite database file
 BASE_DIR = Path(__file__).resolve().parent
-DB_PATH = BASE_DIR / "dispute_agent.db"
+# DISPUTE_DB lets tests and demos use a throwaway database.
+DB_PATH = Path(os.environ.get("DISPUTE_DB") or BASE_DIR / "dispute_agent.db")
 
 
 def get_connection():
@@ -70,6 +72,12 @@ def init_db():
             balance REAL NOT NULL
         )
     """)
+
+    # Columns added for reviewer decisions; older databases get them here.
+    existing = {row["name"] for row in cursor.execute("PRAGMA table_info(escalations)")}
+    for column in ("decision_note", "decided_at"):
+        if column not in existing:
+            cursor.execute(f"ALTER TABLE escalations ADD COLUMN {column} TEXT")
 
     connection.commit()
     connection.close()

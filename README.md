@@ -34,6 +34,24 @@ Push-Location backend
 Pop-Location
 ```
 
+## Demo screen
+
+With Ollama running and the packages installed, start everything with one command:
+
+```powershell
+.\run_demo.ps1
+```
+
+Open <http://127.0.0.1:8001>.
+
+1. **Customer:** number `9876543210`, token `demo-token-1`, then type
+   `bhai TXN001 ka paisa kat gaya par pahuncha nahi`. It is escalated for review.
+2. **Reviewer:** token `demo-reviewer`, then **Show cases**. Write a reason and approve or reject.
+
+The script uses a fresh throwaway database each time. Approving a case only records the
+decision; no money moves. The screen shows the internal reason to make the demo easy to follow;
+a real customer screen would not.
+
 ## Start the backend
 
 Open a PowerShell terminal at the project root, configure demo tokens, and start the API:

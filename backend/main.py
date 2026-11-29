@@ -5,6 +5,7 @@ import json
 import math
 import os
 import sqlite3
+from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
@@ -392,6 +393,22 @@ def create_escalation(request: EscalationRequest, customer_msisdn: str = Depends
                     detail="Transaction does not belong to this customer",
                 )
 
+        connection.execute("BEGIN IMMEDIATE")
+        if request.txn_id:
+            cursor.execute(
+                "SELECT id FROM escalations WHERE txn_id = ? AND status = 'OPEN'",
+                (request.txn_id,),
+            )
+            open_case = cursor.fetchone()
+            if open_case is not None:
+                connection.commit()
+                return {
+                    "success": True,
+                    "message": "This transaction already has an open case",
+                    "escalation_id": open_case["id"],
+                    "status": "OPEN",
+                }
+
         cursor.execute(
             """
             INSERT INTO escalations (
@@ -426,5 +443,67 @@ def create_escalation(request: EscalationRequest, customer_msisdn: str = Depends
         connection.rollback()
         raise
 
+    finally:
+        connection.close()
+
+
+# ============================================================
+# 7. HUMAN REVIEW QUEUE
+# ============================================================
+
+def authenticate_reviewer(authorization: str | None = Header(default=None)) -> None:
+    """Reviewers use their own token; a customer token never works here."""
+    expected = os.environ.get("REVIEWER_API_TOKEN", "")
+    if not expected:
+        raise HTTPException(status_code=503, detail="Reviewer authentication is not configured")
+    scheme, _, supplied = (authorization or "").partition(" ")
+    if scheme.lower() != "bearer" or not hmac.compare_digest(supplied.encode(), expected.encode()):
+        raise HTTPException(status_code=401, detail="Invalid reviewer token")
+
+
+@app.get("/reviewer/escalations", dependencies=[Depends(authenticate_reviewer)])
+def list_escalations():
+    connection = get_connection()
+    try:
+        rows = connection.execute(
+            """
+            SELECT e.id, e.txn_id, e.msisdn, e.reason, e.status, e.created_at,
+                   e.decision_note, e.decided_at,
+                   t.amount, t.status AS txn_status
+            FROM escalations e
+            LEFT JOIN transactions t ON t.txn_id = e.txn_id
+            ORDER BY e.status != 'OPEN', e.id DESC
+            """
+        ).fetchall()
+        return [dict(row) for row in rows]
+    finally:
+        connection.close()
+
+
+class DecisionRequest(BaseModel):
+    decision: Literal["APPROVED", "REJECTED"]
+    note: str = Field(min_length=3, max_length=500)
+
+
+@app.post("/reviewer/escalations/{escalation_id}/decision", dependencies=[Depends(authenticate_reviewer)])
+def decide_escalation(escalation_id: int, request: DecisionRequest):
+    """Record a reviewer's decision. It does not move money."""
+    connection = get_connection()
+    try:
+        # "AND status = 'OPEN'" means a case can be decided only once.
+        cursor = connection.execute(
+            """
+            UPDATE escalations SET status = ?, decision_note = ?, decided_at = ?
+            WHERE id = ? AND status = 'OPEN'
+            """,
+            (request.decision, request.note.strip(), datetime.now(timezone.utc).isoformat(), escalation_id),
+        )
+        connection.commit()
+        if cursor.rowcount == 0:
+            exists = connection.execute("SELECT 1 FROM escalations WHERE id = ?", (escalation_id,)).fetchone()
+            if exists is None:
+                raise HTTPException(status_code=404, detail="Case not found")
+            raise HTTPException(status_code=409, detail="This case has already been decided")
+        return {"escalation_id": escalation_id, "status": request.decision}
     finally:
         connection.close()
